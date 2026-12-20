@@ -11,7 +11,9 @@ Everything stays in your browser. There is no account, no server and no tracking
 
 ## Use it
 
-Download this repository (Code → Download ZIP), unzip it and open `index.html`. There is nothing to install.
+Open **https://josethedoggooo.github.io/campaign-brief-builder/**
+
+To run your own copy, download this repository (Code → Download ZIP), unzip it and open `index.html`. There is nothing to install.
 
 "Save file" keeps a `.json` copy that you can reopen later or send to your agency. [Media Plan Builder](https://github.com/josethedoggooo/media-plan-builder) can open the same file and start a plan from it.
 
