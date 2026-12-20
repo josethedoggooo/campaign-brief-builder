@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Campaign Brief Builder</title>
+<meta name="description" content="Write a campaign brief an agency can act on. Free, open source, and nothing leaves your browser.">
+<link rel="stylesheet" href="style.css">
+<style>
+main { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:48px; align-items:start; }
+aside { position:sticky; top:16px; max-height:calc(100vh - 32px); overflow:auto; }
+dl { margin:0; } dt { color:var(--slate); font-size:.875rem; margin-top:10px; } dd { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+@media (max-width:860px) { main { grid-template-columns:minmax(0,1fr); } aside { position:static; max-height:none; } }
+@media print { aside { position:static; max-height:none; overflow:visible; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Campaign Brief Builder</h1>
+  <p>Answer what you can. You get a brief an agency can work from, and a list of what they would still have to ask you.</p>
+  <p class="muted">Your answers stay in this browser. Nothing is uploaded.</p>
+  <div class="bar">
+    <label class="file">Open a saved brief<input type="file" id="open" accept=".json,application/json"></label>
+    <button type="button" id="example">See an example</button>
+    <button type="button" id="clear">Start again</button>
+  </div>
+  <div role="status" id="status"></div>
+</header>
+<main>
+  <form id="form" class="no-print" autocomplete="off"></form>
+  <aside aria-label="Your brief">
+    <div class="bar no-print">
+      <button type="button" class="main" id="print">Print or save as PDF</button>
+      <button type="button" id="copy">Copy text</button>
+      <button type="button" id="md">Download text</button>
+      <button type="button" id="save">Save file</button>
+    </div>
+    <section class="panel"><h2 id="title"></h2><div id="preview"></div></section>
+    <section class="panel"><h2 id="gapTitle"></h2><ul class="gaps" id="gaps"></ul></section>
+  </aside>
+</main>
+<footer><p>Free and open source under the MIT licence. Made by <a href="https://made-wit.com">MADE/WIT</a>.</p></footer>
+<script src="brief.js"></script>
+<script>
+const $ = id => document.getElementById(id), KEY = 'campaign-brief';
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+const say = t => { $('status').textContent = t; };
+let data = {};
+
+for (const s of Brief.SECTIONS) {
+  const set = el('fieldset', {}, el('legend', { textContent: s.title }));
+  for (const f of s.fields) {
+    const help = f.help ? [el('small', { id: 'h-' + f.id, textContent: f.help })] : [];
+    let box;
+    if (f.type === 'checks') {
+      box = el('div', { className: 'field', id: 'f-' + f.id, tabIndex: -1 }, el('strong', { id: 'l-' + f.id, textContent: f.label }), ...help,
+        el('div', { className: 'checks' }, ...f.options.map(o => el('label', {}, el('input', { type: 'checkbox', name: f.id, value: o }), o))));
+      box.setAttribute('role', 'group'); box.setAttribute('aria-labelledby', 'l-' + f.id);
+    } else {
+      const input = f.type === 'area' ? el('textarea') : f.type === 'select' ? el('select', {}, el('option', { value: '', textContent: 'Choose one' }), ...f.options.map(o => el('option', { textContent: o }))) : el('input', { type: f.type });
+      Object.assign(input, { id: 'f-' + f.id, name: f.id });
+      if (f.type === 'number') { input.min = 0; input.step = 'any'; }
+      if (f.help) input.setAttribute('aria-describedby', 'h-' + f.id);
+      box = el('div', { className: 'field' }, el('label', { htmlFor: 'f-' + f.id, textContent: f.label }), ...help, input);
+    }
+    set.append(box);
+  }
+  $('form').append(set);
+}
+
+function read() {
+  const form = new FormData($('form'));
+  return Object.fromEntries(Brief.FIELDS.map(f => [f.id, f.type === 'checks' ? form.getAll(f.id) : form.get(f.id) || '']));
+}
+function fill(d) {
+  for (const i of $('form').elements) if (i.name) { if (i.type === 'checkbox') i.checked = (d[i.name] || []).includes(i.value); else i.value = d[i.name] || ''; }
+  update();
+}
+function update() {
+  data = read();
+  $('title').textContent = Brief.title(data);
+  const parts = Brief.sections(data).flatMap(s => [el('h3', { textContent: s.title }), el('dl', {}, ...s.rows.flatMap(([l, v]) => [el('dt', { textContent: l }), el('dd', { textContent: v })]))]);
+  $('preview').replaceChildren(...(parts.length ? parts : [el('p', { className: 'muted', textContent: 'Your brief appears here as you type.' })]));
+  const g = Brief.gaps(data, today());
+  $('gapTitle').textContent = g.length ? `Still to answer (${g.length})` : 'Ready to send';
+  $('gaps').replaceChildren(...g.map(x => { const b = el('button', { type: 'button', className: 'link', textContent: x.text }); b.onclick = () => $('f-' + x.id).focus(); return el('li', {}, b); }));
+  try { localStorage.setItem(KEY, JSON.stringify(wrap())); } catch { say('This browser is not saving your answers. Use "Save file" before you close the page.'); }
+}
+const wrap = () => ({ kind: 'campaign-brief', version: 1, data });
+const name = () => Brief.title(data).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'campaign-brief';
+function download(file, text, type) {
+  const a = el('a', { href: URL.createObjectURL(new Blob([text], { type })), download: file });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+const replaceOk = () => !Brief.sections(data).length || confirm('This replaces your current answers. Continue?');
+
+$('form').addEventListener('input', update);
+$('form').addEventListener('submit', e => e.preventDefault());
+$('print').onclick = () => print();
+$('copy').onclick = () => navigator.clipboard.writeText(Brief.toMarkdown(data, today())).then(() => say('Brief copied.'), () => say('Could not copy. Use "Download text" instead.'));
+$('md').onclick = () => download(name() + '.md', Brief.toMarkdown(data, today()), 'text/markdown');
+$('save').onclick = () => download(name() + '.json', JSON.stringify(wrap(), null, 2), 'application/json');
+$('example').onclick = () => { if (replaceOk()) { fill(Brief.EXAMPLE); say('Example loaded. It has gaps on purpose.'); } };
+$('clear').onclick = () => { if (replaceOk()) { fill({}); say('Cleared.'); } };
+$('open').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try { const d = Brief.clean(JSON.parse(await f.text())); if (replaceOk()) { fill(d); say('Opened ' + f.name + '.'); } }
+  catch { say('Could not open that file. Choose a .json file saved from this page.'); }
+};
+let saved = {};
+try { saved = Brief.clean(JSON.parse(localStorage.getItem(KEY))); } catch { /* nothing saved yet */ }
+fill(saved);
+</script>
+</body>
+</html>
